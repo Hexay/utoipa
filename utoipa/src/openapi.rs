@@ -207,11 +207,11 @@ impl OpenApi {
 
     /// Merge `other` [`OpenApi`] consuming it and resuming it's content.
     ///
-    /// Merge function will take all `self` nonexistent _`servers`, `paths`, `schemas`, `responses`,
-    /// `security_schemes`, `security_requirements` and `tags`_ from _`other`_ [`OpenApi`].
+    /// Merge function will take all `self` nonexistent _`servers`, `paths`, `webhooks`, `components`,
+    /// `security_requirements` and `tags`_ from _`other`_ [`OpenApi`].
     ///
-    /// This function performs a shallow comparison for `paths`, `schemas`, `responses` and
-    /// `security schemes` which means that only _`name`_ and _`path`_ is used for comparison. When
+    /// This function performs a shallow comparison for `paths`, `webhooks` and all kinds of
+    /// `components` which means that only _`name`_ and _`path`_ is used for comparison. When
     /// match occurs the whole item will be ignored from merged results. Only items not
     /// found will be appended to `self`.
     ///
@@ -233,22 +233,35 @@ impl OpenApi {
         if let Some(other_components) = &mut other.components {
             let components = self.components.get_or_insert(Components::default());
 
-            other_components
-                .schemas
-                .retain(|name, _| !components.schemas.contains_key(name));
-            components.schemas.append(&mut other_components.schemas);
+            macro_rules! append_missing {
+                ($($field:ident),* $(,)?) => {
+                    $(
+                        other_components
+                            .$field
+                            .retain(|name, _| !components.$field.contains_key(name));
+                        components.$field.append(&mut other_components.$field);
+                    )*
+                };
+            }
+            append_missing!(
+                schemas,
+                responses,
+                parameters,
+                examples,
+                request_bodies,
+                headers,
+                links,
+                callbacks,
+                path_items,
+                media_types,
+                security_schemes,
+            );
+        }
 
-            other_components
-                .responses
-                .retain(|name, _| !components.responses.contains_key(name));
-            components.responses.append(&mut other_components.responses);
-
-            other_components
-                .security_schemes
-                .retain(|name, _| !components.security_schemes.contains_key(name));
-            components
-                .security_schemes
-                .append(&mut other_components.security_schemes);
+        if let Some(other_webhooks) = other.webhooks {
+            self.webhooks
+                .get_or_insert_with(Paths::default)
+                .merge(other_webhooks);
         }
 
         if let Some(other_security) = &mut other.security {
@@ -1525,6 +1538,37 @@ mod tests {
         assert_json_snapshot!(api_1, {
             ".paths" => insta::sorted_redaction()
         });
+    }
+
+    #[test]
+    fn merge_all_components_and_webhooks() {
+        let other: OpenApi = serde_json::from_value(serde_json::json!({
+            "openapi": "3.1.0",
+            "info": {"title": "Api", "version": "1"},
+            "paths": {},
+            "webhooks": {"created": {"post": {"responses": {}}}},
+            "components": {
+                "schemas": {"A": {"type": "string"}},
+                "responses": {"A": {"description": "a"}},
+                "parameters": {"A": {"name": "a", "in": "query", "required": false}},
+                "examples": {"A": {"summary": "a"}},
+                "requestBodies": {"A": {"content": {}}},
+                "headers": {"A": {"schema": {"type": "string"}}},
+                "links": {"A": {"operationId": "a", "parameters": {"id": 1}}},
+                "callbacks": {"A": {"$ref": "#/components/callbacks/B"}},
+                "pathItems": {"A": {"get": {"responses": {}}}},
+                "mediaTypes": {"A": {"schema": {"type": "string"}}},
+                "securitySchemes": {"A": {"type": "http", "scheme": "basic"}}
+            }
+        }))
+        .unwrap();
+        let api = OpenApi::new(Info::new("Api", "1"), Paths::new());
+
+        let merged = serde_json::to_value(api.merge_from(other.clone())).unwrap();
+        let other = serde_json::to_value(other).unwrap();
+        assert_eq!(other["components"].as_object().unwrap().len(), 11);
+        assert_eq!(merged["components"], other["components"]);
+        assert_eq!(merged["webhooks"], other["webhooks"]);
     }
 
     #[test]
