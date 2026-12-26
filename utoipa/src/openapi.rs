@@ -1463,6 +1463,17 @@ mod tests {
     }
 
     #[test]
+    fn deserialize_link_and_encoding_without_maps() {
+        let json = r#"{"operationId":"getUser"}"#;
+        let link: link::Link = serde_json::from_str(json).unwrap();
+        assert_eq!(serde_json::to_string(&link).unwrap(), json);
+
+        let json = r#"{"contentType":"text/plain"}"#;
+        let encoding: encoding::Encoding = serde_json::from_str(json).unwrap();
+        assert_eq!(serde_json::to_string(&encoding).unwrap(), json);
+    }
+
+    #[test]
     fn merge_2_openapi_documents() {
         let mut api_1 = OpenApi::new(
             Info::new("Api", "v1"),

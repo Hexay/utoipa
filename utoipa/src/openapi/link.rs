@@ -51,7 +51,7 @@ builder! {
         /// be any value supported by JSON or an [expression][expression] e.g. `$path.id`
         ///
         /// [expression]: https://spec.openapis.org/oas/latest.html#runtime-expressions
-        #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+        #[serde(skip_serializing_if = "BTreeMap::is_empty", default)]
         pub parameters: BTreeMap<String, serde_json::Value>,
 
         /// A literal value or an [expression][expression] to be used as request body when operation is called.
